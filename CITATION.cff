@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+message: "If you use this tool, please cite it as below."
+title: "LIC construct & primer design tool"
+abstract: >-
+  A browser-based tool to design primers and multi-vector ligation-independent-cloning
+  (LIC) constructs for the CQMED/SGC vector collection, with NCBI BLAST links, a 3D
+  structure viewer (AlphaFold/RCSB/upload) and automated oligo order forms.
+type: software
+authors:
+  - family-names: "Barbosa"
+    given-names: "Guilherme Oliveira"
+    affiliation: "Centro de Química Medicinal (CQMED), UNICAMP"
+repository-code: "https://github.com/guiolive-spot/lic-construct-primer-design-tool"
+url: "https://guiolive-spot.github.io/lic-construct-primer-design-tool/"
+license: MIT
+version: "2.0.0"
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.8272379
+    description: "Concept DOI (all versions) of the original release"
+keywords:
+  - ligation-independent cloning
+  - primer design
+  - protein expression
+  - structural genomics
+  - CQMED
+  - SGC

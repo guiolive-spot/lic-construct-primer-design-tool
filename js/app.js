@@ -1,0 +1,388 @@
+// =====================================================================
+// app.js -- UI + wiring for the LIC construct & primer design tool.
+// Uses the validated engine in core.js and the vector data in vectors.js.
+// Third-party globals: XLSX (SheetJS), $3Dmol (3Dmol.js).
+// =====================================================================
+import * as E from "./core.js";
+import { VECTORS } from "./vectors.js";
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
+
+const DEMO_SEQ =
+  "ATGGCGGAACTGAAATTTGATCCGCAGAGCTGGGAAAACAAACATGGCACCTATGTGATT" +
+  "CGTGATGAAGGCAGCGGCAGCCTGAGCCCGGAAGATTTTATGAAACTGCTGAACGAAGCG" +
+  "AAACAGCTGGAAGATAAACTGAAAGCGAAAGGCTAA";
+
+const PLATE = [];
+for (const r of "ABCDEFGH") for (let c = 1; c <= 12; c++) PLATE.push(r + String(c).padStart(2, "0"));
+
+const state = { constructs: [], primers: [], structure: null };
+
+// ---------- tabs ----------
+function showTab(name) {
+  document.querySelectorAll(".tabpane").forEach(p => p.classList.remove("active"));
+  document.querySelectorAll("#tabs .nav-link").forEach(b => b.classList.remove("active"));
+  $("tab-" + name).classList.add("active");
+  document.querySelector(`#tabs .nav-link[data-tab="${name}"]`).classList.add("active");
+}
+document.querySelectorAll("#tabs .nav-link").forEach(b =>
+  b.addEventListener("click", () => showTab(b.dataset.tab)));
+
+// ---------- sequence helpers ----------
+const cleanSeq = () => $("templateSequence").value.toUpperCase().replace(/[^A-Za-z]/g, "");
+const translation = () => E.translate(cleanSeq());
+
+function refreshProtein() {
+  const prot = translation();
+  $("proteinOut").textContent = prot || "(enter a DNA sequence)";
+  renderSeqCheck();
+  renderSliders();
+}
+
+function renderSeqCheck() {
+  const seq = cleanSeq(), msgs = [];
+  if (!seq.length) { $("seqCheck").innerHTML = ""; return; }
+  if (/[^ACGT]/.test(seq)) msgs.push("Sequence contains non-ACGT characters; they are ignored.");
+  if (seq.length % 3 !== 0) msgs.push(`Sequence length (${seq.length} nt) is not a multiple of 3; the last partial codon is dropped.`);
+  const ref = $("proteinSequence").value.toUpperCase().replace(/[^A-Z*]/g, "");
+  if (ref.length) {
+    const tr = translation().replace(/\*.*$/, ""), rc = ref.replace(/\*.*$/, "");
+    msgs.push(tr === rc
+      ? "✓ Reference protein matches the translated template."
+      : "⚠ Reference protein does NOT match the translated template — check the reading frame.");
+  }
+  $("seqCheck").innerHTML = msgs.length
+    ? `<div class="alert alert-info py-2 mb-0">${msgs.map(esc).join("<br>")}</div>` : "";
+}
+
+// ---------- vector selection ----------
+function renderVectorChoices() {
+  $("vectorChoices").innerHTML = VECTORS.map(v =>
+    `<div class="form-check"><input class="form-check-input vec-main" type="checkbox" value="${esc(v.name)}" id="vm_${esc(v.name)}">
+     <label class="form-check-label" for="vm_${esc(v.name)}">${esc(v.name)}</label></div>`).join("");
+  document.querySelectorAll(".vec-main").forEach(c => c.addEventListener("change", renderVecChoices));
+}
+const selectedVectors = () => [...document.querySelectorAll(".vec-main:checked")].map(c => c.value);
+
+// ---------- per-construct sliders + vector choice ----------
+function renderSliders() {
+  const n = Math.max(1, parseInt($("num").value, 10) || 1);
+  const naa = translation().length || 1;
+  let html = "";
+  for (let i = 1; i <= n; i++) {
+    html += `<div class="card slider-row"><div class="card-body py-2">
+      <b>Construct ${i}</b> — amino-acid range to clone:
+      <div class="row g-2 align-items-center mt-1">
+        <div class="col-auto">from</div>
+        <div class="col"><input type="range" class="form-range sl-start" data-i="${i}" min="1" max="${naa}" value="1"></div>
+        <div class="col-auto">to</div>
+        <div class="col"><input type="range" class="form-range sl-end" data-i="${i}" min="1" max="${naa}" value="${naa}"></div>
+        <div class="col-auto"><output id="slout${i}" class="small"></output></div>
+      </div></div></div>`;
+  }
+  $("sliders").innerHTML = html;
+  document.querySelectorAll(".sl-start,.sl-end").forEach(s => s.addEventListener("input", () => updateSliderLabel(s.dataset.i)));
+  for (let i = 1; i <= n; i++) updateSliderLabel(i);
+  renderVecChoices();
+}
+function sliderRange(i) {
+  let s = +document.querySelector(`.sl-start[data-i="${i}"]`).value;
+  let e = +document.querySelector(`.sl-end[data-i="${i}"]`).value;
+  if (s > e) [s, e] = [e, s];
+  return [s, e];
+}
+function updateSliderLabel(i) {
+  const [s, e] = sliderRange(i);
+  const list = E.aminoAcidList(translation());
+  $("slout" + i).textContent = `${list[s - 1] || s} → ${list[e - 1] || e}`;
+}
+function renderVecChoices() {
+  const n = Math.max(1, parseInt($("num").value, 10) || 1);
+  const vecs = selectedVectors();
+  let html = "";
+  for (let i = 1; i <= n; i++) {
+    const boxes = vecs.map(v =>
+      `<div class="form-check form-check-inline"><input class="form-check-input vc" type="checkbox" data-i="${i}" value="${esc(v)}" id="vc_${i}_${esc(v)}">
+       <label class="form-check-label" for="vc_${i}_${esc(v)}">${esc(v)}</label></div>`).join("");
+    html += `<div class="mb-2"><div class="small text-muted">Vectors for construct ${i}</div>${boxes || "<i class='text-muted'>select vectors above first</i>"}</div>`;
+  }
+  $("vecChoices").innerHTML = html;
+}
+const vectorsForConstruct = i => [...document.querySelectorAll(`.vc[data-i="${i}"]:checked`)].map(c => c.value);
+
+// ---------- make primers ----------
+function makePrimers() {
+  const target = $("targetName").value.trim();
+  if (!target) { alert("Enter a target name (Step 1)."); return; }
+  if (selectedVectors().length === 0) { alert("Select at least one vector (Step 2)."); return; }
+  const seq = cleanSeq();
+  const n = Math.max(1, parseInt($("num").value, 10) || 1);
+  const list = E.aminoAcidList(E.translate(seq));
+  let rows = [];
+  for (let i = 1; i <= n; i++) {
+    const vecs = vectorsForConstruct(i);
+    if (!vecs.length) continue;
+    const [s, e] = sliderRange(i);
+    const startPos = (s - 1) * 3 + 1, finalPos = e * 3;
+    const amplicon = seq.slice(startPos - 1, finalPos);
+    const pp = E.designPrimerPair(seq, startPos, finalPos);
+    for (const vn of vecs) {
+      const v = VECTORS.find(x => x.name === vn);
+      const ex = E.prepExtension(v, amplicon, pp.forward, pp.reverse);
+      rows.push({
+        Target_Name: target, Vector_Name: vn, Template_DNA_ID: $("templateId").value,
+        N_Terminal_Residue: list[s - 1], C_Terminal_Residue: list[e - 1],
+        N_Terminal_Extension_DNA: ex.extensionF, C_Terminal_Extension_DNA: ex.extensionR,
+        Forward_Primer_Seq: ex.fullFPrimer, Reverse_Primer_Seq: ex.fullRPrimer,
+        PCR_Product_Sequence: ex.fullAmplicon, PCR_Product_Length: ex.productLength,
+        Construct_Coding_DNA_Sequence: ex.constructCDS,
+        Construct_Protein_Sequence: ex.proteinWithTag,
+        Construct_Protein_Sequence_no_tags: ex.proteinWithoutTag,
+        Expected_Mass: round1(ex.mwWithTag), Predicted_PI: ex.piWithTag,
+        Expected_Mass_no_tags: round1(ex.mwWithoutTag), Predicted_PI_no_tags: ex.piWithoutTag,
+        Matching_tm_f: round1(ex.fTm), Matching_tm_r: round1(ex.rTm)
+      });
+    }
+  }
+  if (!rows.length) { alert("Assign at least one vector to a construct (Step 3)."); return; }
+  rows.sort((a, b) => a.Vector_Name.localeCompare(b.Vector_Name));
+  rows.forEach((r, k) => {
+    r.Position = PLATE[k];
+    r.PCR_Product_Name = `${target}-ab${String(k + 1).padStart(3, "0")}`;
+    r.Construct_Name = `${target}-cb${String(k + 1).padStart(3, "0")}`;
+  });
+
+  // unique primers (F block then R block)
+  const seen = new Set(), pall = [];
+  for (const r of rows) if (!seen.has(r.Forward_Primer_Seq)) { seen.add(r.Forward_Primer_Seq); pall.push({ role: "F", seq: r.Forward_Primer_Seq, tm: r.Matching_tm_f, tmpl: r.Template_DNA_ID, pos: r.N_Terminal_Residue }); }
+  for (const r of rows) if (!seen.has(r.Reverse_Primer_Seq)) { seen.add(r.Reverse_Primer_Seq); pall.push({ role: "R", seq: r.Reverse_Primer_Seq, tm: r.Matching_tm_r, tmpl: r.Template_DNA_ID, pos: r.C_Terminal_Residue }); }
+  let fi = 0, ri = 0;
+  const nameOf = {};
+  const primers = pall.map(p => {
+    const nm = p.role === "F" ? `${target}-fb${String(++fi).padStart(3, "0")}` : `${target}-rb${String(++ri).padStart(3, "0")}`;
+    nameOf[p.seq] = nm;
+    return { Primer_name: nm, Primer_sequence: p.seq, Primer_length: p.seq.length,
+             Template_DNA_ID: p.tmpl, Amplification_position: p.pos,
+             Tm_whole_primer: round1(E.tm(p.seq)), Tm_matching_sequence: round1(p.tm),
+             GC_percent: round1(E.gcPercent(p.seq)) };
+  });
+  rows.forEach(r => { r.Forward_Primer_Name = nameOf[r.Forward_Primer_Seq]; r.Reverse_Primer_Name = nameOf[r.Reverse_Primer_Seq]; });
+
+  state.constructs = rows; state.primers = primers;
+  renderConstructTable(); renderPrimerTable();
+  showTab("constructs");
+}
+const round1 = x => (x == null || isNaN(x)) ? "" : Math.round(x * 10) / 10;
+
+// ---------- tables ----------
+function blastUrl(seq, program) {
+  const q = encodeURIComponent((seq || "").replace(/\*/g, ""));
+  const db = program === "blastn" ? "&MEGABLAST=on&DATABASE=nt" : "&DATABASE=nr";
+  return `https://blast.ncbi.nlm.nih.gov/Blast.cgi?PAGE_TYPE=BlastSearch&CMD=Put&PROGRAM=${program}${db}&QUERY=${q}`;
+}
+function blastLink(seq, program, label) {
+  if (!seq) return "";
+  return `<a class="btn btn-sm btn-outline-primary py-0" target="_blank" rel="noopener" href="${blastUrl(seq, program)}">${label}</a>`;
+}
+function renderConstructTable() {
+  const cols = ["Position","Vector_Name","Forward_Primer_Name","Reverse_Primer_Name",
+    "PCR_Product_Name","PCR_Product_Length","Construct_Name","Expected_Mass","Predicted_PI"];
+  const head = cols.concat(["Protein (with tag)", "BLAST"]).map(c => `<th>${esc(c)}</th>`).join("");
+  const body = state.constructs.map(r => {
+    const tds = cols.map(c => `<td>${esc(r[c])}</td>`).join("");
+    const blast = blastLink(r.PCR_Product_Sequence, "blastn", "DNA") + " " +
+                  blastLink(r.Construct_Protein_Sequence, "blastp", "Prot");
+    return `<tr>${tds}<td class="seq">${esc(r.Construct_Protein_Sequence)}</td><td>${blast}</td></tr>`;
+  }).join("");
+  $("constructTable").innerHTML = `<table class="data"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+}
+function renderPrimerTable() {
+  const cols = Object.keys(state.primers[0] || {});
+  const head = cols.map(c => `<th>${esc(c)}</th>`).join("");
+  const body = state.primers.map(p => `<tr>${cols.map(c => `<td${c === "Primer_sequence" ? ' class="seq"' : ""}>${esc(p[c])}</td>`).join("")}</tr>`).join("");
+  $("primerTable").innerHTML = `<table class="data"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
+// ---------- downloads ----------
+const today = () => new Date().toISOString().slice(0, 10);
+function needData() { if (!state.constructs.length) { alert("Click “Make primers” first."); return false; } return true; }
+
+function dlConstruct() {
+  if (!needData()) return;
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([{
+    Author: $("author").value, Target_Name: $("targetName").value, Template_DNA_ID: $("templateId").value,
+    Template_DNA_Sequence: cleanSeq(), Reference_Protein: $("proteinSequence").value, Notes: $("notes").value
+  }]), "Template DNA");
+  const cCols = ["Position","Target_Name","Vector_Name","Template_DNA_ID","N_Terminal_Residue","C_Terminal_Residue",
+    "N_Terminal_Extension_DNA","C_Terminal_Extension_DNA","Forward_Primer_Name","Reverse_Primer_Name","PCR_Product_Name",
+    "PCR_Product_Sequence","PCR_Product_Length","Construct_Name","Construct_Coding_DNA_Sequence","Construct_Protein_Sequence",
+    "Construct_Protein_Sequence_no_tags","Expected_Mass","Predicted_PI","Expected_Mass_no_tags","Predicted_PI_no_tags"];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(state.constructs.map(r => pick(r, cCols))), "Construct Design");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(state.primers), "Primers");
+  XLSX.writeFile(wb, `${$("author").value}_${$("targetName").value}_${today()}_Construct_Design.xlsx`);
+}
+const pick = (o, ks) => Object.fromEntries(ks.map(k => [k, o[k]]));
+
+function dlScarab() {
+  if (!needData()) return;
+  const plate = $("plate_id").value, cd = state.constructs;
+  const alleles = cd.map(r => ({
+    Allele_ID: r.PCR_Product_Name, Plate: plate, Entry_Clone_ID: r.Template_DNA_ID,
+    Forward_Primer_ID: r.Forward_Primer_Name, Reverse_Primer_ID: r.Reverse_Primer_Name,
+    DNA_Sequence: "", Protein_Sequence: "", Allele_Status: "In Progress", Location: "",
+    Comments: `Region: ${r.N_Terminal_Residue} to ${r.C_Terminal_Residue}`,
+    ELN_Experiment: "", Date_Record: "", Person: "", Plate_Well: r.Position, DNA_Sequence_Length: ""
+  }));
+  const constructs = cd.map(r => ({
+    Construct_ID: r.Construct_Name, Construct_Plate_ID: plate, Construct_Plate_Well: r.Position,
+    Vector_ID: r.Vector_Name, Allele_ID: r.PCR_Product_Name, Construct_Status: "",
+    Construct_Protein_Sequence: "", Expected_Mass: "", Restriction_Enzyme_1_ID: "", Restriction_Enzyme_2_ID: "",
+    Construct_Protein_Sequence_no_tag: "", Expected_Mass_no_tag: "", Construct_DNA_Sequence: "",
+    Construct_Location: "", Construct_ELN_Reference: "",
+    Construct_Comments: `Region: ${r.N_Terminal_Residue} to ${r.C_Terminal_Residue}`
+  }));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(alleles), "Alleles");
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(constructs), "Constructs");
+  XLSX.writeFile(wb, `${plate}_${$("author").value}_${today()}_Export_to_Scarab.xlsx`);
+}
+
+function setCell(ws, row, col, val) { // 1-based
+  const addr = XLSX.utils.encode_cell({ r: row - 1, c: col - 1 });
+  ws[addr] = { t: "s", v: String(val) };
+  const range = XLSX.utils.decode_range(ws["!ref"] || "A1");
+  range.e.r = Math.max(range.e.r, row - 1); range.e.c = Math.max(range.e.c, col - 1);
+  ws["!ref"] = XLSX.utils.encode_range(range);
+}
+async function fillOrderForm(path, sheet, startRow, startCol, filename) {
+  if (!needData()) return;
+  try {
+    const buf = await (await fetch(path)).arrayBuffer();
+    const wb = XLSX.read(buf, { type: "array", cellStyles: true });
+    const ws = wb.Sheets[sheet];
+    if (!ws) throw new Error(`sheet "${sheet}" not found`);
+    state.primers.forEach((p, i) => {
+      const row = startRow + i;
+      setCell(ws, row, startCol, $("author").value);
+      setCell(ws, row, startCol + 1, p.Primer_name);
+      setCell(ws, row, startCol + 2, p.Primer_sequence);
+    });
+    XLSX.writeFile(wb, filename);
+  } catch (e) { alert("Could not fill order form: " + e.message + "\nUse the generic CSV instead."); }
+}
+
+function dlIdt() {
+  if (!needData()) return;
+  const rows = state.primers.map(p => [p.Primer_name, p.Primer_sequence, "25nm", "STD"]);
+  downloadText(rows.map(r => r.join(",")).join("\n"), `${$("author").value}_${$("targetName").value}_IDT_Primers.csv`);
+}
+function dlCsv() {
+  if (!needData()) return;
+  const hdr = [
+    "# Oligo order sheet — paste the rows below into your supplier's form.",
+    "# Thermo form: paste Name + Sequence starting at row 29 (columns A–C: researcher, name, sequence).",
+    "# Exxtend form: paste starting at row 13, column C (researcher, name, sequence).",
+    "# IDT: use the dedicated IDT CSV button (no header; scale 25nm, purification STD).", ""
+  ].join("\n");
+  const cols = Object.keys(state.primers[0]);
+  const csv = [cols.join(","), ...state.primers.map(p => cols.map(c => p[c]).join(","))].join("\n");
+  downloadText(hdr + csv, `${$("targetName").value}_primers_for_ordering.csv`);
+}
+function downloadText(text, filename) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  a.download = filename; a.click(); URL.revokeObjectURL(a.href);
+}
+
+// ---------- 3D structure ----------
+let viewer = null;
+function ensureViewer() {
+  if (!viewer) viewer = $3Dmol.createViewer($("viewer3d"), { backgroundColor: "white" });
+  return viewer;
+}
+async function loadStructure() {
+  const v = ensureViewer(); v.clear();
+  const up = $("uniprot").value.trim(), pc = $("pdbCode").value.trim(), f = $("pdbFile").files[0];
+  $("structMsg").textContent = "Loading…";
+  try {
+    let data, format = "pdb", label;
+    if (f) { data = await f.text(); format = f.name.toLowerCase().endsWith(".cif") ? "cif" : "pdb"; label = f.name; }
+    else if (pc) { const r = await fetch(`https://files.rcsb.org/download/${pc.toUpperCase()}.pdb`); if (!r.ok) throw new Error(`PDB ${pc} not found`); data = await r.text(); label = "PDB " + pc.toUpperCase(); }
+    else if (up) { const r = await fetch(`https://alphafold.ebi.ac.uk/files/AF-${up.toUpperCase()}-F1-model_v4.pdb`); if (!r.ok) throw new Error(`AlphaFold model for ${up} not found`); data = await r.text(); label = "AlphaFold " + up.toUpperCase(); }
+    else { $("structMsg").textContent = "Enter a UniProt accession, a PDB code, or upload a file."; return; }
+    v.addModel(data, format);
+    v.setStyle({}, { cartoon: { color: "spectrum" } });
+    v.zoomTo(); v.render();
+    state.structure = { data, format, label };
+    $("structMsg").textContent = "Loaded: " + label;
+  } catch (e) { $("structMsg").textContent = "Could not load structure: " + e.message; }
+}
+
+// ---------- report ----------
+function dlReport() {
+  if (!needData()) return;
+  const rows = state.constructs.map(r => `<tr>
+    <td>${esc(r.Construct_Name)}</td><td>${esc(r.Vector_Name)}</td>
+    <td>${esc(r.N_Terminal_Residue)} – ${esc(r.C_Terminal_Residue)}</td>
+    <td>${esc(r.Expected_Mass)}</td><td>${esc(r.Predicted_PI)}</td>
+    <td class="seq">${esc(r.Construct_Protein_Sequence)}</td></tr>`).join("");
+  const primerRows = state.primers.map(p => `<tr><td>${esc(p.Primer_name)}</td><td class="seq">${esc(p.Primer_sequence)}</td>
+    <td>${esc(p.Primer_length)}</td><td>${esc(p.Tm_whole_primer)}</td><td>${esc(p.GC_percent)}</td></tr>`).join("");
+  const struct = state.structure ? `
+    <h2>3D structure — ${esc(state.structure.label)}</h2>
+    <div id="rv" style="width:100%;height:480px;position:relative;border:1px solid #ccc"></div>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/3Dmol/2.4.0/3Dmol-min.js"><\/script>
+    <script>window.addEventListener('load',function(){var v=$3Dmol.createViewer(document.getElementById('rv'),{backgroundColor:'white'});
+      v.addModel(${JSON.stringify(state.structure.data)}, ${JSON.stringify(state.structure.format)});
+      v.setStyle({},{cartoon:{color:'spectrum'}});v.zoomTo();v.render();});<\/script>` : "";
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>LIC report — ${esc($("targetName").value)}</title>
+    <style>body{font-family:system-ui,sans-serif;margin:2rem;color:#222}h1{color:#a6093d}
+    table{border-collapse:collapse;width:100%;margin:1rem 0}td,th{border:1px solid #ccc;padding:4px 8px;font-size:12px;text-align:left}
+    th{background:#f6f6f6}.seq{font-family:monospace;word-break:break-all;max-width:420px}</style></head><body>
+    <h1>LIC construct report — ${esc($("targetName").value)}</h1>
+    <p><b>Author:</b> ${esc($("author").value)} &middot; <b>Date:</b> ${today()} &middot;
+       <b>Template:</b> ${esc($("templateId").value)} &middot; <b>Constructs:</b> ${state.constructs.length}</p>
+    <h2>Designed constructs</h2>
+    <table><thead><tr><th>Construct</th><th>Vector</th><th>Region</th><th>Mass (Da)</th><th>pI</th><th>Protein (with tag)</th></tr></thead><tbody>${rows}</tbody></table>
+    <h2>Primers</h2>
+    <table><thead><tr><th>Name</th><th>Sequence</th><th>Len</th><th>Tm (°C)</th><th>GC %</th></tr></thead><tbody>${primerRows}</tbody></table>
+    ${struct}
+    <hr><p style="color:#777;font-size:12px">Generated by the CQMED LIC construct &amp; primer design tool.
+    CQMED · Instituto de Biologia · UNICAMP · CNPq 465651/2014-3.</p></body></html>`;
+  downloadText(html, `${$("targetName").value}_LIC_report_${today()}.html`);
+}
+
+// ---------- vector sheets dropdown ----------
+const SHEETS = ["01pNIC28-Bsa4t.pdf","02pGTvL1-SGC.pdf","03pNIC-CTHF.pdf","04pNIC-CTHO.pdf",
+  "05pFB-LIC-Bse.pdf","06pFB-CT10HF-LIC.pdf","07pNIC-Bio3.pdf","08pFB-6HZB.pdf","09pNIC-ZB.pdf",
+  "10pHTBV1.1-CT10H-SIII-LIC-vector-sheet.pdf","11pFB-GST3C-LIC Vector information sheet.pdf",
+  "12pFB-Bio5 Vector sheet.pdf","13pSUMO-LIC Vector information sheet.pdf",
+  "14pSUMO2-LIC Vector information sheet.pdf","15pGTVL2.pdf"];
+function renderSheetSelect() {
+  $("sheetSelect").innerHTML = `<option value="assets/Vector_CQMED.pdf">All vectors (overview)</option>` +
+    SHEETS.map(s => `<option value="assets/vectors/${encodeURI(s)}">${esc(s.replace(/\.pdf$/, ""))}</option>`).join("");
+  $("sheetSelect").addEventListener("change", e => { $("sheetFrame").src = e.target.value; });
+}
+
+// ---------- init ----------
+function init() {
+  $("templateSequence").value = DEMO_SEQ;
+  renderVectorChoices();
+  refreshProtein();
+  renderSheetSelect();
+  $("templateSequence").addEventListener("input", refreshProtein);
+  $("proteinSequence").addEventListener("input", renderSeqCheck);
+  $("num").addEventListener("input", renderSliders);
+  $("makePrimer").addEventListener("click", makePrimers);
+  $("dlConstruct").addEventListener("click", dlConstruct);
+  $("dlScarab").addEventListener("click", dlScarab);
+  $("dlThermo").addEventListener("click", () => fillOrderForm("templates/thermo_form.xlsx", "Formulário", 29, 1, `${$("author").value}_${$("targetName").value}_${today()}_Thermo_oligo_form.xlsx`));
+  $("dlExxtend").addEventListener("click", () => fillOrderForm("templates/exxtend_form.xlsx", "Pedido e Cotação", 13, 3, `${$("author").value}_${$("targetName").value}_${today()}_Exxtend_oligo_form.xlsx`));
+  $("dlIdt").addEventListener("click", dlIdt);
+  $("dlCsv").addEventListener("click", dlCsv);
+  $("loadStruct").addEventListener("click", loadStructure);
+  $("dlReport").addEventListener("click", dlReport);
+}
+init();

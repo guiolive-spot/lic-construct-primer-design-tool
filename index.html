@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CQMED · LIC construct & primer design tool</title>
+<meta name="description" content="Design primers and multi-vector LIC constructs for the CQMED/SGC vector collection. Runs entirely in your browser.">
+<link rel="stylesheet" href="vendor/bootstrap.journal.min.css">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="app-header">
+  <div class="logo-bar">
+    <img src="assets/logos/unicamp.svg" alt="UNICAMP" class="logo-unicamp">
+    <img src="assets/logos/ib.png" alt="Instituto de Biologia – UNICAMP">
+    <img src="assets/logos/cqmed.png" alt="CQMED">
+    <img src="assets/logos/cnpq.png" alt="CNPq – Conselho Nacional de Desenvolvimento Científico e Tecnológico" class="logo-cnpq">
+  </div>
+  <h1>LIC construct &amp; primer design tool</h1>
+  <p class="tagline">Design primers and multi-vector ligation-independent-cloning (LIC)
+    constructs for the CQMED / SGC vector collection — entirely in your browser.</p>
+</header>
+
+<nav>
+  <ul class="nav nav-tabs" id="tabs" role="tablist">
+    <li class="nav-item"><button class="nav-link active" data-tab="tpl">1–2 · Template &amp; vectors</button></li>
+    <li class="nav-item"><button class="nav-link" data-tab="setup">3 · Set up constructs</button></li>
+    <li class="nav-item"><button class="nav-link" data-tab="constructs">Construct design</button></li>
+    <li class="nav-item"><button class="nav-link" data-tab="primers">Primers</button></li>
+    <li class="nav-item"><button class="nav-link" data-tab="struct">3D structure</button></li>
+    <li class="nav-item"><button class="nav-link" data-tab="report">Report</button></li>
+    <li class="nav-item"><button class="nav-link" data-tab="sheets">Vector sheets</button></li>
+    <li class="nav-item"><button class="nav-link" data-tab="about">About &amp; credits</button></li>
+  </ul>
+</nav>
+
+<main class="container-fluid">
+
+  <!-- Step 1-2 -->
+  <section id="tab-tpl" class="tabpane active">
+    <div class="row g-3 mt-1">
+      <div class="col-md-3"><label class="form-label">Project author</label><input id="author" class="form-control"></div>
+      <div class="col-md-3"><label class="form-label">Plate</label><input id="plate_id" class="form-control"></div>
+      <div class="col-md-3"><label class="form-label">Target name</label><input id="targetName" class="form-control"></div>
+      <div class="col-md-3"><label class="form-label">Template DNA ID</label><input id="templateId" class="form-control"></div>
+    </div>
+    <div class="mt-3">
+      <label class="form-label">Template DNA sequence <span class="text-muted">(in frame, starting at the first codon)</span></label>
+      <textarea id="templateSequence" class="form-control seqmono" rows="4"></textarea>
+    </div>
+    <div class="row g-3 mt-1">
+      <div class="col-md-5"><label class="form-label">Reference protein sequence <span class="text-muted">(optional)</span></label>
+        <textarea id="proteinSequence" class="form-control seqmono" rows="2"></textarea></div>
+      <div class="col-md-4"><label class="form-label">Notes</label><input id="notes" class="form-control"></div>
+      <div class="col-md-3"><label class="form-label">Number of construct variants</label>
+        <input id="num" type="number" class="form-control" value="1" min="1" max="96" step="1"></div>
+    </div>
+    <div id="seqCheck" class="mt-2"></div>
+    <hr>
+    <h5>Select the vectors available for this project</h5>
+    <div id="vectorChoices" class="vector-grid"></div>
+  </section>
+
+  <!-- Step 3 -->
+  <section id="tab-setup" class="tabpane">
+    <div class="card mt-3"><div class="card-header">Translated template (reading frame from nt 1)</div>
+      <div class="card-body seqmono" id="proteinOut" style="white-space:pre-wrap"></div></div>
+    <div id="sliders" class="mt-3"></div>
+    <div id="sliderValues" class="mt-2 small"></div>
+    <div id="vecChoices" class="mt-3"></div>
+    <div class="row g-2 mt-3">
+      <div class="col-md-4"><button id="makePrimer" class="btn btn-primary w-100">Make primers</button></div>
+      <div class="col-md-4"><button id="dlConstruct" class="btn btn-outline-secondary w-100">Download construct file (.xlsx)</button></div>
+      <div class="col-md-4"><button id="dlScarab" class="btn btn-outline-secondary w-100">Download Scarab file (.xlsx)</button></div>
+    </div>
+    <div class="text-center mt-4"><h5>Download oligo order forms</h5></div>
+    <div class="row g-2">
+      <div class="col-md-3"><button id="dlThermo" class="btn btn-light w-100 order-btn"><img src="assets/logos/thermo.png" alt="Thermo"></button></div>
+      <div class="col-md-3"><button id="dlExxtend" class="btn btn-light w-100 order-btn"><img src="assets/logos/exxtend.png" alt="Exxtend"></button></div>
+      <div class="col-md-3"><button id="dlIdt" class="btn btn-light w-100 order-btn"><img src="assets/logos/idt.png" alt="IDT"></button></div>
+      <div class="col-md-3"><button id="dlCsv" class="btn btn-outline-dark w-100">Generic CSV + instructions</button></div>
+    </div>
+    <p class="text-muted small mt-2">Order forms are the real supplier spreadsheets, filled in your browser. Visual styling may be simplified; the data lands in the correct cells. The generic CSV includes paste instructions.</p>
+  </section>
+
+  <!-- Construct design -->
+  <section id="tab-constructs" class="tabpane">
+    <p class="text-muted mt-3">BLAST links open NCBI in a new tab with the sequence pre-loaded.</p>
+    <div class="table-responsive"><div id="constructTable"></div></div>
+  </section>
+
+  <!-- Primers -->
+  <section id="tab-primers" class="tabpane">
+    <div class="table-responsive mt-3"><div id="primerTable"></div></div>
+  </section>
+
+  <!-- 3D structure -->
+  <section id="tab-struct" class="tabpane">
+    <div class="row g-3 mt-1">
+      <div class="col-md-4"><label class="form-label">AlphaFold — UniProt accession</label>
+        <input id="uniprot" class="form-control" placeholder="e.g. P0DTD1"></div>
+      <div class="col-md-4"><label class="form-label">PDB code (RCSB)</label>
+        <input id="pdbCode" class="form-control" placeholder="e.g. 6LU7"></div>
+      <div class="col-md-4"><label class="form-label">Upload PDB / CIF</label>
+        <input id="pdbFile" type="file" class="form-control" accept=".pdb,.cif,.ent"></div>
+    </div>
+    <div class="mt-2">
+      <button id="loadStruct" class="btn btn-primary">Load structure</button>
+      <span id="structMsg" class="ms-2 text-muted"></span>
+    </div>
+    <div id="viewer3d" class="viewer3d mt-3"></div>
+    <p class="text-muted small mt-2">Powered by 3Dmol.js. Fetches from AlphaFold DB / RCSB PDB.</p>
+  </section>
+
+  <!-- Report -->
+  <section id="tab-report" class="tabpane">
+    <p class="mt-3">Generate a self-contained HTML report of the designed construct combinations,
+      primers and (if loaded) the 3D structure.</p>
+    <button id="dlReport" class="btn btn-primary">Download report (.html)</button>
+  </section>
+
+  <!-- Vector sheets -->
+  <section id="tab-sheets" class="tabpane">
+    <div class="row g-3 mt-3">
+      <div class="col-md-3"><select id="sheetSelect" class="form-select"></select></div>
+    </div>
+    <iframe id="sheetFrame" class="sheet-frame mt-2" src="assets/Vector_CQMED.pdf"></iframe>
+  </section>
+
+  <!-- About -->
+  <section id="tab-about" class="tabpane">
+    <div class="credit-logos mt-3">
+      <img src="assets/logos/unicamp.svg" alt="UNICAMP">
+      <img src="assets/logos/ib.png" alt="IB-UNICAMP">
+      <img src="assets/logos/cqmed.png" alt="CQMED">
+      <img src="assets/logos/cnpq.png" alt="CNPq" class="logo-cnpq">
+    </div>
+    <h4>About</h4>
+    <p>This tool designs primers and multi-vector constructs for ligation-independent cloning (LIC)
+       using the vector collection available at CQMED / UNICAMP (largely from the SGC).</p>
+    <h4>What’s new in this version</h4>
+    <ul>
+      <li>Runs entirely in the browser (no server) — hosted on GitHub Pages.</li>
+      <li>Tm, molecular weight and pI validated against Biopython (Tm exact; MW &lt; 0.01 Da).</li>
+      <li>Fixes: reverse-primer Tm optimisation, per-primer GC% and Tm, mass/pI on partial codons,
+          no-tag off-by-one, IDT CSV header row.</li>
+      <li>New: NCBI BLAST links, 3D structure viewer (AlphaFold / PDB / upload), HTML report,
+          reference-protein check.</li>
+    </ul>
+    <h4>Acknowledgments</h4>
+    <p><b>Bolsista:</b> Guilherme Oliveira Barbosa<br>
+       <b>Projeto:</b> 465651/2014-3 — Centro de Química Medicinal de Acesso Aberto (CQMED)<br>
+       <b>Modalidade de bolsa:</b> DTI-A &nbsp;·&nbsp; <b>Vigência:</b> 01/03/2023 a 30/09/2023<br>
+       Projeto desenvolvido no Centro de Química Medicinal (CQMED), UNICAMP, SP.<br>
+       <b>Coordenador:</b> Paulo Arruda &nbsp;·&nbsp; <b>Orientadora:</b> Katlin Brauer Massirer</p>
+    <p>Funded by CNPq. UNICAMP · Instituto de Biologia · CQMED.</p>
+    <hr>
+    <p class="text-muted">Original tool: Barbosa, G. O. (2023). <i>CQMED – LIC construct and primer design tool</i>.
+       Zenodo. <a href="https://doi.org/10.5281/zenodo.8272379" target="_blank">doi:10.5281/zenodo.8272379</a></p>
+  </section>
+</main>
+
+<footer class="app-footer">
+  <span>CQMED · Instituto de Biologia · UNICAMP — funded by CNPq (465651/2014-3)</span>
+</footer>
+
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="vendor/3Dmol-min.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
