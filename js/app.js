@@ -403,7 +403,23 @@ async function loadStructure() {
     let data, format = "pdb", label;
     if (f) { data = await f.text(); format = f.name.toLowerCase().endsWith(".cif") ? "cif" : "pdb"; label = f.name; }
     else if (pc) { const r = await fetch(`https://files.rcsb.org/download/${pc.toUpperCase()}.pdb`); if (!r.ok) throw new Error(`PDB ${pc} not found`); data = await r.text(); label = "PDB " + pc.toUpperCase(); }
-    else if (up) { const r = await fetch(`https://alphafold.ebi.ac.uk/files/AF-${up.toUpperCase()}-F1-model_v4.pdb`); if (!r.ok) throw new Error(`AlphaFold model for ${up} not found`); data = await r.text(); label = "AlphaFold " + up.toUpperCase(); }
+    else if (up) {
+      const acc = up.toUpperCase();
+      // Ask the AlphaFold API for the current model URL (the file version changes over time,
+      // e.g. v4 -> v6; the API is CORS-enabled and always points at the latest file).
+      const api = await fetch(`https://alphafold.ebi.ac.uk/api/prediction/${encodeURIComponent(acc)}`);
+      if (!api.ok) throw new Error(`AlphaFold has no entry for ${acc} (check the UniProt accession)`);
+      const meta = await api.json();
+      const entry = Array.isArray(meta) ? meta[0] : null;
+      const url = entry && (entry.pdbUrl || entry.cifUrl);
+      if (!url) throw new Error(`No AlphaFold model available for ${acc}`);
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(`Could not download the AlphaFold model for ${acc}`);
+      data = await r.text();
+      format = url.toLowerCase().endsWith(".cif") ? "cif" : "pdb";
+      const ver = (url.match(/model_v(\d+)/) || [])[1];
+      label = "AlphaFold " + acc + (ver ? " (v" + ver + ")" : "");
+    }
     else { $("structMsg").textContent = "Enter a UniProt accession, a PDB code, or upload a file."; return; }
     const model = v.addModel(data, format);
     v.setStyle({}, { cartoon: { color: "spectrum" } });
