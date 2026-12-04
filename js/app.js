@@ -45,6 +45,7 @@ function renderSeqCheck() {
   if (!seq.length) { $("seqCheck").innerHTML = ""; return; }
   if (/[^ACGT]/.test(seq)) msgs.push("Sequence contains non-ACGT characters; they are ignored.");
   if (seq.length % 3 !== 0) msgs.push(`Sequence length (${seq.length} nt) is not a multiple of 3; the last partial codon is dropped.`);
+  if (/\*/.test(translation())) msgs.push("The template contains a stop codon; only residues up to the first stop are offered for cloning. Each vector then adds a stop (N-terminal-tag vectors) or reads through into its C-terminal tag, as appropriate.");
   const ref = $("proteinSequence").value.toUpperCase().replace(/[^A-Z*]/g, "");
   if (ref.length) {
     const tr = translation().replace(/\*.*$/, ""), rc = ref.replace(/\*.*$/, "");
@@ -66,9 +67,18 @@ function renderVectorChoices() {
 const selectedVectors = () => [...document.querySelectorAll(".vec-main:checked")].map(c => c.value);
 
 // ---------- per-construct sliders + vector choice ----------
+// Number of real amino acids to offer in the range sliders: the protein of interest up to
+// (but not including) the first stop codon. The stop is never a residue you clone — whether a
+// stop is placed is decided per vector (N-terminal-tag vectors add one via revCond; C-terminal-tag
+// vectors omit it so the ORF reads through into the tag). Letting the slider reach the template's
+// own stop would truncate C-terminal-tagged constructs before their tag.
+function proteinAAcount() {
+  const t = translation().replace(/\*.*$/, "");
+  return t.length || 1;
+}
 function renderSliders() {
   const n = Math.max(1, parseInt($("num").value, 10) || 1);
-  const naa = translation().length || 1;
+  const naa = proteinAAcount();
   let html = "";
   for (let i = 1; i <= n; i++) {
     html += `<div class="card slider-row"><div class="card-body py-2">

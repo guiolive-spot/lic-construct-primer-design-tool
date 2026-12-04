@@ -146,6 +146,9 @@
       <li>Tm, molecular weight and pI validated against Biopython (Tm exact; MW &lt; 0.01 Da).</li>
       <li>Fixes: reverse-primer Tm optimisation, per-primer GC% and Tm, mass/pI on partial codons,
           no-tag off-by-one, IDT CSV header row.</li>
+      <li>Fix: the residue-range slider no longer offers the template's stop codon as a cloneable
+          residue — each vector handles the stop (N-terminal-tag vectors add one; C-terminal-tag
+          vectors read through into the tag), so C-terminal-tagged constructs keep their tag.</li>
       <li>New: NCBI BLAST links, 3D structure viewer (AlphaFold / PDB / upload), HTML report,
           reference-protein check.</li>
       <li>New: the loaded 3D structure's sequence is automatically checked against the protein

@@ -62,6 +62,10 @@ The R reference implementation and the cross-validation harness are kept in
 - Mass/pI no longer crash on partial codons or read-through constructs.
 - No-tag protein off-by-one corrected.
 - IDT CSV no longer writes an unwanted header row.
+- The residue-range slider no longer offers the template's **stop codon** as a cloneable residue.
+  Stop handling is left to each vector — N-terminal-tag vectors add a stop; C-terminal-tag vectors
+  read through into the tag — so a C-terminal-tagged construct is no longer truncated before its tag.
+- AlphaFold models are fetched via the AlphaFold API (the file version moved from v4 to v6).
 
 ---
 
