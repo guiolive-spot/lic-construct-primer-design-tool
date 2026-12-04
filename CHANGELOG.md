@@ -9,6 +9,7 @@ Biopython.
 
 **Live app:** https://guiolive-spot.github.io/lic-construct-primer-design-tool/
 **Source:** https://github.com/guiolive-spot/lic-construct-primer-design-tool
+**DOI:** https://doi.org/10.5281/zenodo.24837903
 
 ### New
 - Runs entirely in the browser; nothing to install.

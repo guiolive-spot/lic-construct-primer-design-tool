@@ -5,8 +5,9 @@ A browser-based tool to design primers and **multi-vector ligation-independent-c
 from the **SGC**). It runs entirely in your browser — no install, no server.
 
 **▶ Live app:** https://guiolive-spot.github.io/lic-construct-primer-design-tool/
+**DOI:** [10.5281/zenodo.24837903](https://doi.org/10.5281/zenodo.24837903)
 
-This is version 2 of the tool originally published on Zenodo
+This is version 2 of the tool. It supersedes the original 2023 R/Shiny release
 ([doi:10.5281/zenodo.8272379](https://doi.org/10.5281/zenodo.8272379)).
 
 ---
@@ -117,7 +118,12 @@ Funded by **CNPq**. **UNICAMP** · **Instituto de Biologia** · **CQMED**.
 
 ## Citing
 
-See [`CITATION.cff`](CITATION.cff). Please also cite the original release:
+Please cite this version:
+Barbosa, G. O. (2026). *LIC construct & primer design tool (CQMED/SGC)*, v2.0.0. Zenodo.
+[doi:10.5281/zenodo.24837903](https://doi.org/10.5281/zenodo.24837903)
+
+See [`CITATION.cff`](CITATION.cff) for machine-readable metadata. This release supersedes the
+original 2023 R/Shiny release:
 Barbosa, G. O. (2023). *CQMED – LIC construct and primer design tool.* Zenodo.
 [doi:10.5281/zenodo.8272379](https://doi.org/10.5281/zenodo.8272379)
 

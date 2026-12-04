@@ -14,10 +14,15 @@ repository-code: "https://github.com/guiolive-spot/lic-construct-primer-design-t
 url: "https://guiolive-spot.github.io/lic-construct-primer-design-tool/"
 license: MIT
 version: "2.0.0"
+date-released: "2026-12-04"
+doi: 10.5281/zenodo.24837903
 identifiers:
   - type: doi
+    value: 10.5281/zenodo.24837903
+    description: "Zenodo DOI for this release (v2.0.0)"
+  - type: doi
     value: 10.5281/zenodo.8272379
-    description: "Concept DOI (all versions) of the original release"
+    description: "Original 2023 R/Shiny release (predecessor)"
 keywords:
   - ligation-independent cloning
   - primer design
