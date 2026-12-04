@@ -108,8 +108,10 @@
       <button id="loadStruct" class="btn btn-primary">Load structure</button>
       <span id="structMsg" class="ms-2 text-muted"></span>
     </div>
+    <div id="structCheck" class="mt-3"></div>
     <div id="viewer3d" class="viewer3d mt-3"></div>
-    <p class="text-muted small mt-2">Powered by 3Dmol.js. Fetches from AlphaFold DB / RCSB PDB.</p>
+    <p class="text-muted small mt-2">Powered by 3Dmol.js. Fetches from AlphaFold DB / RCSB PDB.
+      The loaded structure's sequence is automatically compared to the protein being analysed.</p>
   </section>
 
   <!-- Report -->
@@ -146,6 +148,11 @@
           no-tag off-by-one, IDT CSV header row.</li>
       <li>New: NCBI BLAST links, 3D structure viewer (AlphaFold / PDB / upload), HTML report,
           reference-protein check.</li>
+      <li>New: the loaded 3D structure's sequence is automatically checked against the protein
+          being analysed (per-chain % identity and residue coverage).</li>
+      <li>New: the report lists the distinct <b>trimmed protein-of-interest versions</b>
+          (no-tag sequence, mass, pI, region) and, when a structure is loaded, whether each
+          version's region is resolved in it.</li>
     </ul>
     <h4>Acknowledgments</h4>
     <p><b>Bolsista:</b> Guilherme Oliveira Barbosa<br>

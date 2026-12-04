@@ -132,6 +132,7 @@ function makePrimers() {
       const ex = E.prepExtension(v, amplicon, pp.forward, pp.reverse);
       rows.push({
         Target_Name: target, Vector_Name: vn, Template_DNA_ID: $("templateId").value,
+        aaStart: s, aaEnd: e,
         N_Terminal_Residue: list[s - 1], C_Terminal_Residue: list[e - 1],
         N_Terminal_Extension_DNA: ex.extensionF, C_Terminal_Extension_DNA: ex.extensionR,
         Forward_Primer_Seq: ex.fullFPrimer, Reverse_Primer_Seq: ex.fullRPrimer,
@@ -297,32 +298,172 @@ function downloadText(text, filename) {
 }
 
 // ---------- 3D structure ----------
+const THREE2ONE = { ALA:"A",ARG:"R",ASN:"N",ASP:"D",CYS:"C",GLN:"Q",GLU:"E",GLY:"G",HIS:"H",
+  ILE:"I",LEU:"L",LYS:"K",MET:"M",PHE:"F",PRO:"P",SER:"S",THR:"T",TRP:"W",TYR:"Y",VAL:"V",
+  MSE:"M",SEC:"U",PYL:"O" };
+
+// Extract one-letter sequences (one per chain) from a parsed 3Dmol model, using Cα atoms.
+function chainSeqsFromModel(model) {
+  let cas = [];
+  try { cas = model.selectedAtoms({ atom: "CA" }); } catch (e) { cas = []; }
+  const byChain = {};
+  for (const a of cas) {
+    const aa = THREE2ONE[String(a.resn || "").toUpperCase().trim()];
+    if (!aa) continue;                       // skip waters, ligands, ions (e.g. resn CA = calcium)
+    const ch = a.chain || "?";
+    byChain[ch] = byChain[ch] || {};
+    if (!(a.resi in byChain[ch])) byChain[ch][a.resi] = aa;   // dedup alternate locations
+  }
+  const out = {};
+  for (const ch in byChain) {
+    const resis = Object.keys(byChain[ch]).map(Number).sort((x, y) => x - y);
+    if (resis.length) out[ch] = { seq: resis.map(r => byChain[ch][r]).join(""),
+      first: resis[0], last: resis[resis.length - 1], n: resis.length };
+  }
+  return out;
+}
+
+// The protein the user is analysing: reference protein if given, else the translated template.
+function analysedProtein() {
+  const ref = $("proteinSequence").value.toUpperCase().replace(/[^A-Z]/g, "").replace(/\*.*$/, "");
+  if (ref.length) return { seq: ref, src: "reference protein" };
+  return { seq: translation().toUpperCase().replace(/\*.*$/, ""), src: "translated template" };
+}
+
+// Approximate, ungapped best-offset identity of a fragment against a full sequence.
+function bestAlign(frag, full) {
+  if (!frag.length || !full.length) return { identity: 0, matches: 0, len: 0, offset: 0, exact: false };
+  const exact = full.indexOf(frag);
+  if (exact >= 0) return { identity: 1, matches: frag.length, len: frag.length, offset: exact, exact: true };
+  let best = { identity: 0, matches: 0, len: 0, offset: 0, exact: false };
+  for (let off = -(frag.length - 1); off <= full.length - 1; off++) {
+    let m = 0, len = 0;
+    for (let i = 0; i < frag.length; i++) {
+      const j = off + i;
+      if (j < 0 || j >= full.length) continue;
+      len++; if (frag[i] === full[j]) m++;
+    }
+    if (len && m > best.matches) best = { identity: m / len, matches: m, len, offset: off, exact: false };
+  }
+  return best;
+}
+
+function checkStructureVsSequence(model) {
+  const chains = chainSeqsFromModel(model);
+  const tgt = analysedProtein();
+  const names = Object.keys(chains);
+  if (!names.length) return { verdict: "none", target: tgt, chains: [],
+    note: "No protein chain (Cα atoms) found in the structure — nothing to compare." };
+  if (!tgt.seq.length) return { verdict: "noseq", target: tgt,
+    chains: names.map(ch => ({ chain: ch, ...chains[ch], identity: 0 })),
+    note: "No analysed protein yet — enter a template DNA sequence or a reference protein to enable the check." };
+  const results = names.map(ch => {
+    const c = chains[ch], a = bestAlign(c.seq, tgt.seq);
+    return { chain: ch, seq: c.seq, n: c.n, identity: a.identity, matches: a.matches,
+      len: a.len, exact: a.exact, covStart: a.offset + 1, covEnd: a.offset + c.n };
+  }).sort((a, b) => b.identity - a.identity || b.n - a.n);
+  const top = results[0];
+  const verdict = top.identity >= 0.98 ? "match" : top.identity >= 0.70 ? "partial" : "mismatch";
+  return { verdict, target: tgt, chains: results, top };
+}
+
+function renderStructCheck(check) {
+  const el = $("structCheck");
+  if (!check) { el.innerHTML = ""; return; }
+  if (check.verdict === "none")  { el.innerHTML = `<div class="alert alert-warning py-2 mb-0">${esc(check.note)}</div>`; return; }
+  if (check.verdict === "noseq") { el.innerHTML = `<div class="alert alert-secondary py-2 mb-0">${esc(check.note)}</div>`; return; }
+  const tgt = check.target;
+  const badge = { match:  ["alert-success", "✓ Structure matches the analysed protein"],
+                  partial:["alert-warning", "⚠ Partial match — some residues differ or are unresolved"],
+                  mismatch:["alert-danger", "✗ Structure does NOT match the analysed protein"] }[check.verdict];
+  const rows = check.chains.map(c => `<tr>
+    <td>${esc(c.chain)}</td><td>${c.n}</td><td>${(c.identity * 100).toFixed(1)}%</td>
+    <td>${c.matches}/${c.len}</td><td>${c.exact ? "exact" : "approx."}</td>
+    <td>${c.covStart}–${c.covEnd}</td></tr>`).join("");
+  el.innerHTML = `<div class="alert ${badge[0]} py-2 mb-2"><b>${esc(badge[1])}</b>
+      &nbsp;— best chain ${esc(check.top.chain)}: <b>${(check.top.identity * 100).toFixed(1)}%</b>
+      identity vs the ${esc(tgt.src)} (${tgt.seq.length} aa).</div>
+    <table class="data"><thead><tr><th>Chain</th><th>Residues</th><th>Identity</th>
+      <th>Matched</th><th>Type</th><th>Maps to analysed aa</th></tr></thead><tbody>${rows}</tbody></table>
+    <p class="text-muted small mb-0">Approximate, ungapped comparison of each chain's Cα sequence against the
+      ${esc(tgt.src)}. An AlphaFold model of the same protein reads ~100%; experimental PDBs can be lower where
+      loops are unresolved, tags are present, or the construct differs.</p>`;
+}
+
 let viewer = null;
 function ensureViewer() {
   if (!viewer) viewer = $3Dmol.createViewer($("viewer3d"), { backgroundColor: "white" });
   return viewer;
 }
 async function loadStructure() {
-  const v = ensureViewer(); v.clear();
+  const v = ensureViewer(); v.removeAllModels();
   const up = $("uniprot").value.trim(), pc = $("pdbCode").value.trim(), f = $("pdbFile").files[0];
-  $("structMsg").textContent = "Loading…";
+  $("structMsg").textContent = "Loading…"; renderStructCheck(null);
   try {
     let data, format = "pdb", label;
     if (f) { data = await f.text(); format = f.name.toLowerCase().endsWith(".cif") ? "cif" : "pdb"; label = f.name; }
     else if (pc) { const r = await fetch(`https://files.rcsb.org/download/${pc.toUpperCase()}.pdb`); if (!r.ok) throw new Error(`PDB ${pc} not found`); data = await r.text(); label = "PDB " + pc.toUpperCase(); }
     else if (up) { const r = await fetch(`https://alphafold.ebi.ac.uk/files/AF-${up.toUpperCase()}-F1-model_v4.pdb`); if (!r.ok) throw new Error(`AlphaFold model for ${up} not found`); data = await r.text(); label = "AlphaFold " + up.toUpperCase(); }
     else { $("structMsg").textContent = "Enter a UniProt accession, a PDB code, or upload a file."; return; }
-    v.addModel(data, format);
+    const model = v.addModel(data, format);
     v.setStyle({}, { cartoon: { color: "spectrum" } });
     v.zoomTo(); v.render();
-    state.structure = { data, format, label };
+    const check = checkStructureVsSequence(model);
+    state.structure = { data, format, label, check };
     $("structMsg").textContent = "Loaded: " + label;
-  } catch (e) { $("structMsg").textContent = "Could not load structure: " + e.message; }
+    renderStructCheck(check);
+  } catch (e) { $("structMsg").textContent = "Could not load structure: " + e.message; renderStructCheck(null); }
 }
 
 // ---------- report ----------
 function dlReport() {
   if (!needData()) return;
+
+  // --- distinct trimmed protein-of-interest versions (grouped by the no-tag sequence) ---
+  const trim = new Map();
+  for (const r of state.constructs) {
+    const key = (r.Construct_Protein_Sequence_no_tags || "") + "|" + r.aaStart + "-" + r.aaEnd;
+    if (!trim.has(key)) trim.set(key, {
+      aaStart: r.aaStart, aaEnd: r.aaEnd,
+      region: `${esc(r.N_Terminal_Residue)} – ${esc(r.C_Terminal_Residue)}`,
+      seq: r.Construct_Protein_Sequence_no_tags || "",
+      len: (r.Construct_Protein_Sequence_no_tags || "").replace(/\*/g, "").length,
+      mass: r.Expected_Mass_no_tags, pi: r.Predicted_PI_no_tags,
+      vectors: new Set(), constructs: []
+    });
+    const t = trim.get(key); t.vectors.add(r.Vector_Name); t.constructs.push(r.Construct_Name);
+  }
+  const versions = [...trim.values()].sort((a, b) => a.aaStart - b.aaStart || a.aaEnd - b.aaEnd);
+  const cov = (state.structure && state.structure.check && state.structure.check.top) ? state.structure.check.top : null;
+  const protLen = (state.structure && state.structure.check && state.structure.check.target)
+    ? state.structure.check.target.seq.length : Infinity;
+  const haveStruct = !!state.structure;
+  const trimRows = versions.map((t, i) => {
+    let scov = "";
+    if (haveStruct) {
+      if (cov) {
+        const effEnd = Math.min(t.aaEnd, protLen);   // ignore a trailing stop codon (Ter)
+        const within = t.aaStart >= cov.covStart && effEnd <= cov.covEnd;
+        scov = `<td>${within ? `✓ covered by chain ${esc(cov.chain)} (aa ${cov.covStart}–${cov.covEnd})`
+                              : `⚠ outside resolved span (aa ${cov.covStart}–${cov.covEnd})`}</td>`;
+      } else scov = `<td>—</td>`;
+    }
+    return `<tr>
+      <td><b>v${i + 1}</b></td>
+      <td>${t.region}<br><span style="color:#777">aa ${t.aaStart}–${t.aaEnd}</span></td>
+      <td>${t.len}</td><td>${esc(t.mass)}</td><td>${esc(t.pi)}</td>
+      <td>${esc([...t.vectors].join(", "))}</td>${scov}
+      <td class="seq">${esc(t.seq)}</td></tr>`;
+  }).join("");
+  const trimTable = `
+    <h2>Trimmed protein versions <span style="font-weight:400;color:#777">(protein of interest, without vector tags)</span></h2>
+    <p>${versions.length} distinct trimmed version${versions.length === 1 ? "" : "s"} across
+       ${state.constructs.length} construct${state.constructs.length === 1 ? "" : "s"}.</p>
+    <table><thead><tr><th>Version</th><th>Region</th><th>Length (aa)</th><th>Mass no tag (Da)</th>
+      <th>pI no tag</th><th>Vectors</th>${haveStruct ? "<th>Structure coverage</th>" : ""}
+      <th>Trimmed protein sequence (no tags)</th></tr></thead><tbody>${trimRows}</tbody></table>`;
+
+  // --- designed constructs (full, with tag) ---
   const rows = state.constructs.map(r => `<tr>
     <td>${esc(r.Construct_Name)}</td><td>${esc(r.Vector_Name)}</td>
     <td>${esc(r.N_Terminal_Residue)} – ${esc(r.C_Terminal_Residue)}</td>
@@ -330,6 +471,26 @@ function dlReport() {
     <td class="seq">${esc(r.Construct_Protein_Sequence)}</td></tr>`).join("");
   const primerRows = state.primers.map(p => `<tr><td>${esc(p.Primer_name)}</td><td class="seq">${esc(p.Primer_sequence)}</td>
     <td>${esc(p.Primer_length)}</td><td>${esc(p.Tm_whole_primer)}</td><td>${esc(p.GC_percent)}</td></tr>`).join("");
+
+  // --- structure <-> sequence check summary ---
+  let structCheckHtml = "";
+  if (state.structure && state.structure.check &&
+      ["match", "partial", "mismatch"].includes(state.structure.check.verdict)) {
+    const c = state.structure.check;
+    const word = { match: "matches", partial: "partially matches", mismatch: "does NOT match" }[c.verdict];
+    const color = { match: "#1a7f37", partial: "#9a6700", mismatch: "#b42318" }[c.verdict];
+    const chRows = c.chains.map(ch => `<tr><td>${esc(ch.chain)}</td><td>${ch.n}</td>
+      <td>${(ch.identity * 100).toFixed(1)}%</td><td>${ch.matches}/${ch.len}</td>
+      <td>${ch.covStart}–${ch.covEnd}</td></tr>`).join("");
+    structCheckHtml = `
+      <h2>Structure ↔ sequence check</h2>
+      <p>The loaded structure (<b>${esc(state.structure.label)}</b>)
+         <b style="color:${color}">${word}</b> the ${esc(c.target.src)} —
+         best chain ${esc(c.top.chain)} at <b>${(c.top.identity * 100).toFixed(1)}%</b> identity.</p>
+      <table><thead><tr><th>Chain</th><th>Residues</th><th>Identity</th><th>Matched</th>
+        <th>Maps to analysed aa</th></tr></thead><tbody>${chRows}</tbody></table>`;
+  }
+
   const struct = state.structure ? `
     <h2>3D structure — ${esc(state.structure.label)}</h2>
     <div id="rv" style="width:100%;height:480px;position:relative;border:1px solid #ccc"></div>
@@ -337,17 +498,21 @@ function dlReport() {
     <script>window.addEventListener('load',function(){var v=$3Dmol.createViewer(document.getElementById('rv'),{backgroundColor:'white'});
       v.addModel(${JSON.stringify(state.structure.data)}, ${JSON.stringify(state.structure.format)});
       v.setStyle({},{cartoon:{color:'spectrum'}});v.zoomTo();v.render();});<\/script>` : "";
+
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>LIC report — ${esc($("targetName").value)}</title>
-    <style>body{font-family:system-ui,sans-serif;margin:2rem;color:#222}h1{color:#a6093d}
-    table{border-collapse:collapse;width:100%;margin:1rem 0}td,th{border:1px solid #ccc;padding:4px 8px;font-size:12px;text-align:left}
+    <style>body{font-family:system-ui,sans-serif;margin:2rem;color:#222}h1{color:#a6093d}h2{color:#a6093d;margin-top:1.6rem}
+    table{border-collapse:collapse;width:100%;margin:1rem 0}td,th{border:1px solid #ccc;padding:4px 8px;font-size:12px;text-align:left;vertical-align:top}
     th{background:#f6f6f6}.seq{font-family:monospace;word-break:break-all;max-width:420px}</style></head><body>
     <h1>LIC construct report — ${esc($("targetName").value)}</h1>
     <p><b>Author:</b> ${esc($("author").value)} &middot; <b>Date:</b> ${today()} &middot;
-       <b>Template:</b> ${esc($("templateId").value)} &middot; <b>Constructs:</b> ${state.constructs.length}</p>
-    <h2>Designed constructs</h2>
+       <b>Template:</b> ${esc($("templateId").value)} &middot; <b>Constructs:</b> ${state.constructs.length}
+       &middot; <b>Trimmed versions:</b> ${versions.length}</p>
+    ${trimTable}
+    <h2>Designed constructs <span style="font-weight:400;color:#777">(full, with vector tags)</span></h2>
     <table><thead><tr><th>Construct</th><th>Vector</th><th>Region</th><th>Mass (Da)</th><th>pI</th><th>Protein (with tag)</th></tr></thead><tbody>${rows}</tbody></table>
     <h2>Primers</h2>
     <table><thead><tr><th>Name</th><th>Sequence</th><th>Len</th><th>Tm (°C)</th><th>GC %</th></tr></thead><tbody>${primerRows}</tbody></table>
+    ${structCheckHtml}
     ${struct}
     <hr><p style="color:#777;font-size:12px">Generated by the CQMED LIC construct &amp; primer design tool.
     CQMED · Instituto de Biologia · UNICAMP · CNPq 465651/2014-3.</p></body></html>`;

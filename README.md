@@ -29,8 +29,12 @@ This is version 2 of the tool originally published on Zenodo
   for **Thermo**, **Exxtend** and **IDT** (filled in your browser), or a generic CSV.
 - **BLAST** any PCR product (blastn) or construct protein (blastp) at NCBI with one click.
 - Load a **3D structure** (upload a PDB/CIF, fetch by PDB code from RCSB, or fetch an
-  **AlphaFold** model by UniProt accession) and view it with 3Dmol.js.
-- Generate a self-contained **HTML report** of the designed combinations (+ 3D structure).
+  **AlphaFold** model by UniProt accession) and view it with 3Dmol.js. The structure's sequence
+  is **automatically checked against the protein being analysed** (per-chain % identity, matched
+  residues, and the residue range it maps to).
+- Generate a self-contained **HTML report** of the designed combinations, including the distinct
+  **trimmed protein-of-interest versions** (no-tag sequence, length, mass, pI, region and the
+  vectors producing each), the structure↔sequence check, and the 3D structure.
 
 ---
 
