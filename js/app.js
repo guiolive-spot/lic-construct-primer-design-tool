@@ -318,7 +318,7 @@ function chainSeqsFromModel(model) {
   for (const ch in byChain) {
     const resis = Object.keys(byChain[ch]).map(Number).sort((x, y) => x - y);
     if (resis.length) out[ch] = { seq: resis.map(r => byChain[ch][r]).join(""),
-      first: resis[0], last: resis[resis.length - 1], n: resis.length };
+      first: resis[0], last: resis[resis.length - 1], n: resis.length, resis };
   }
   return out;
 }
@@ -360,7 +360,8 @@ function checkStructureVsSequence(model) {
   const results = names.map(ch => {
     const c = chains[ch], a = bestAlign(c.seq, tgt.seq);
     return { chain: ch, seq: c.seq, n: c.n, identity: a.identity, matches: a.matches,
-      len: a.len, exact: a.exact, covStart: a.offset + 1, covEnd: a.offset + c.n };
+      len: a.len, exact: a.exact, covStart: a.offset + 1, covEnd: a.offset + c.n,
+      offset: a.offset, resis: c.resis };
   }).sort((a, b) => b.identity - a.identity || b.n - a.n);
   const top = results[0];
   const verdict = top.identity >= 0.98 ? "match" : top.identity >= 0.70 ? "partial" : "mismatch";
@@ -454,6 +455,22 @@ function dlReport() {
   const protLen = (state.structure && state.structure.check && state.structure.check.target)
     ? state.structure.check.target.seq.length : Infinity;
   const haveStruct = !!state.structure;
+
+  // Map each construct to the structure residues of its trimmed region (best chain) + a colour,
+  // so rows in the report can highlight their own portion on the 3D model.
+  const PALETTE = ["#e6194B","#3cb44b","#4363d8","#f58231","#911eb4","#008080","#f032e6",
+    "#9A6324","#000075","#808000","#e8590c","#1098ad","#c2255c","#2b8a3e","#5f3dc4"];
+  const cmap = {};
+  state.constructs.forEach((r, k) => {
+    if (!cov || !cov.resis || !cov.resis.length) return;
+    const effEnd = Math.min(r.aaEnd, protLen);                 // drop a trailing stop codon
+    let iS = r.aaStart - 1 - cov.offset, iE = effEnd - 1 - cov.offset;
+    iS = Math.max(0, iS); iE = Math.min(cov.resis.length - 1, iE);
+    if (iS <= iE) cmap[r.Construct_Name] = { chain: cov.chain,
+      resi: cov.resis.slice(iS, iE + 1), color: PALETTE[k % PALETTE.length] };
+  });
+  const interactive = haveStruct && Object.keys(cmap).length > 0;
+
   const trimRows = versions.map((t, i) => {
     let scov = "";
     if (haveStruct) {
@@ -480,11 +497,16 @@ function dlReport() {
       <th>Trimmed protein sequence (no tags)</th></tr></thead><tbody>${trimRows}</tbody></table>`;
 
   // --- designed constructs (full, with tag) ---
-  const rows = state.constructs.map(r => `<tr>
-    <td>${esc(r.Construct_Name)}</td><td>${esc(r.Vector_Name)}</td>
+  const rows = state.constructs.map(r => {
+    const hl = cmap[r.Construct_Name];
+    const nameCell = hl ? `<span class="sw" style="background:${hl.color}"></span>${esc(r.Construct_Name)}`
+                        : esc(r.Construct_Name);
+    return `<tr${hl ? ` data-construct="${esc(r.Construct_Name)}" class="clk"` : ""}>
+    <td>${nameCell}</td><td>${esc(r.Vector_Name)}</td>
     <td>${esc(r.N_Terminal_Residue)} – ${esc(r.C_Terminal_Residue)}</td>
     <td>${esc(r.Expected_Mass)}</td><td>${esc(r.Predicted_PI)}</td>
-    <td class="seq">${esc(r.Construct_Protein_Sequence)}</td></tr>`).join("");
+    <td class="seq">${esc(r.Construct_Protein_Sequence)}</td></tr>`;
+  }).join("");
   const primerRows = state.primers.map(p => `<tr><td>${esc(p.Primer_name)}</td><td class="seq">${esc(p.Primer_sequence)}</td>
     <td>${esc(p.Primer_length)}</td><td>${esc(p.Tm_whole_primer)}</td><td>${esc(p.GC_percent)}</td></tr>`).join("");
 
@@ -509,22 +531,59 @@ function dlReport() {
 
   const struct = state.structure ? `
     <h2>3D structure — ${esc(state.structure.label)}</h2>
+    ${interactive ? `<p class="hint">Click a construct row in “Designed constructs” above to highlight only that
+      construct's portion of the protein. <button type="button" id="resetHl">Show full structure</button>
+      <span id="hlNow" class="hlnow"></span></p>` : ""}
     <div id="rv" style="width:100%;height:480px;position:relative;border:1px solid #ccc"></div>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/3Dmol/2.4.0/3Dmol-min.js"><\/script>
-    <script>window.addEventListener('load',function(){var v=$3Dmol.createViewer(document.getElementById('rv'),{backgroundColor:'white'});
-      v.addModel(${JSON.stringify(state.structure.data)}, ${JSON.stringify(state.structure.format)});
-      v.setStyle({},{cartoon:{color:'spectrum'}});v.zoomTo();v.render();});<\/script>` : "";
+    <script>(function(){
+      var CMAP = ${JSON.stringify(cmap)};
+      var DATA = ${JSON.stringify(state.structure.data)}, FMT = ${JSON.stringify(state.structure.format)};
+      var RV;
+      function base(){ RV.setStyle({}, {cartoon:{color:'spectrum'}}); }
+      function show(name){
+        var m = CMAP[name];
+        if(!m){ base(); RV.zoomTo(); RV.render(); return; }
+        RV.setStyle({}, {cartoon:{color:'lightgrey'}});
+        RV.setStyle({chain:m.chain, resi:m.resi}, {cartoon:{color:m.color}});
+        RV.render();
+        try{ RV.zoomTo({chain:m.chain, resi:m.resi}); }catch(e){}
+        var now=document.getElementById('hlNow');
+        if(now) now.textContent='Highlighting '+name+' — chain '+m.chain+', '+m.resi.length+' residues';
+      }
+      window.addEventListener('load', function(){
+        RV = $3Dmol.createViewer(document.getElementById('rv'), {backgroundColor:'white'});
+        RV.addModel(DATA, FMT); base(); RV.zoomTo(); RV.render();
+        document.querySelectorAll('tr[data-construct]').forEach(function(tr){
+          tr.addEventListener('click', function(){
+            document.querySelectorAll('tr[data-construct]').forEach(function(x){x.classList.remove('sel');});
+            tr.classList.add('sel'); show(tr.getAttribute('data-construct'));
+          });
+        });
+        var rb=document.getElementById('resetHl');
+        if(rb) rb.addEventListener('click', function(){
+          document.querySelectorAll('tr[data-construct]').forEach(function(x){x.classList.remove('sel');});
+          base(); RV.zoomTo(); RV.render();
+          var now=document.getElementById('hlNow'); if(now) now.textContent='';
+        });
+      });
+    })();<\/script>` : "";
 
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>LIC report — ${esc($("targetName").value)}</title>
     <style>body{font-family:system-ui,sans-serif;margin:2rem;color:#222}h1{color:#a6093d}h2{color:#a6093d;margin-top:1.6rem}
     table{border-collapse:collapse;width:100%;margin:1rem 0}td,th{border:1px solid #ccc;padding:4px 8px;font-size:12px;text-align:left;vertical-align:top}
-    th{background:#f6f6f6}.seq{font-family:monospace;word-break:break-all;max-width:420px}</style></head><body>
+    th{background:#f6f6f6}.seq{font-family:monospace;word-break:break-all;max-width:420px}
+    .clk{cursor:pointer}.clk:hover{background:#fbf2f5}tr.sel>td{background:#fff3cd}
+    .sw{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:6px;vertical-align:middle;border:1px solid rgba(0,0,0,.2)}
+    .hint{color:#555;font-size:13px}.hlnow{margin-left:8px;color:#333;font-weight:600}
+    button{font:inherit;padding:2px 10px;cursor:pointer}</style></head><body>
     <h1>LIC construct report — ${esc($("targetName").value)}</h1>
     <p><b>Author:</b> ${esc($("author").value)} &middot; <b>Date:</b> ${today()} &middot;
        <b>Template:</b> ${esc($("templateId").value)} &middot; <b>Constructs:</b> ${state.constructs.length}
        &middot; <b>Trimmed versions:</b> ${versions.length}</p>
     ${trimTable}
     <h2>Designed constructs <span style="font-weight:400;color:#777">(full, with vector tags)</span></h2>
+    ${interactive ? `<p class="hint">Rows with a colour swatch are clickable — click one to highlight only that construct's portion on the 3D structure below.</p>` : ""}
     <table><thead><tr><th>Construct</th><th>Vector</th><th>Region</th><th>Mass (Da)</th><th>pI</th><th>Protein (with tag)</th></tr></thead><tbody>${rows}</tbody></table>
     <h2>Primers</h2>
     <table><thead><tr><th>Name</th><th>Sequence</th><th>Len</th><th>Tm (°C)</th><th>GC %</th></tr></thead><tbody>${primerRows}</tbody></table>

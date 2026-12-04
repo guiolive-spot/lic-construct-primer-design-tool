@@ -34,7 +34,9 @@ This is version 2 of the tool originally published on Zenodo
   residues, and the residue range it maps to).
 - Generate a self-contained **HTML report** of the designed combinations, including the distinct
   **trimmed protein-of-interest versions** (no-tag sequence, length, mass, pI, region and the
-  vectors producing each), the structure↔sequence check, and the 3D structure.
+  vectors producing each), the structure↔sequence check, and the 3D structure. **Click any
+  construct row in the report to highlight only that construct's portion of the protein on the
+  3D model** (each construct gets its own colour).
 
 ---
 
